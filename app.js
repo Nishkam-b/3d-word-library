@@ -77,9 +77,9 @@ const ASK = { 0: 'Build the main shapes from clean, evenly sized quads and trian
 W.forEach(t => { if (ASK[t.i]) t.q = ASK[t.i]; });
 
 /* ---------- state ---------- */
-const KEY = 'word-library-v1'; let S = { picks: [68, 130, 149], goal: 'website', subject: 'A person standing beside a blue sports car', safe: true, sort: 'easy', view: 'pics' };
+const KEY = 'word-library-v1'; let S = { picks: [], goal: 'video', subject: 'A person standing beside a blue sports car', safe: true, tool: 'blender', via: 'live', set: {}, colors: '', skip: [], sort: 'easy', view: 'pics' };
 try { const o = JSON.parse(localStorage.getItem(KEY)); if (o && Array.isArray(o.picks)) S = { ...S, ...o, picks: o.picks.filter(i => W[i]) }; } catch {}
-if (!GOAL[S.goal]) S.goal = 'website';
+if (!GOAL[S.goal]) S.goal = 'website'; if (S.tool != 'three') S.tool = 'blender'; if (!S.set || typeof S.set != 'object') S.set = {}; if (!Array.isArray(S.skip)) S.skip = []; S.subject = String(S.subject || ''); S.colors = String(S.colors || '');
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch {} $('#bag').textContent = `My words (${S.picks.length})`; };
 const blank = o => ({ q: '', ch: -1, use: [], lv: [], on: [], w: [], sp: [], mine: false, ...o }); let F = blank();
 /* the filters beside the library: key, title, choices, and how to read a word's value */
@@ -112,15 +112,13 @@ async function jump(f, at) {
 const film = () => `<div class="film"><video id="film" controls playsinline preload="none" poster="how-to.jpg" src="how-to.mp4" aria-label="How to use this library, a short video with voice and captions"></video>${VIDEO.ch.length ? `<div class="chaps"><span>Jump to</span>${VIDEO.ch.map(c => `<button type="button" class="chip" data-at="${c[0]}">${c[1]}</button>`).join('')}</div>` : ''}</div>`;
 
 /* ---------- prompt ---------- */
-function prompt(st) {
-  const g = GOAL[st.goal], T = st.picks.map(i => W[i]);
-  const ok = T.filter(t => t.w < 2);
-  return [`Build a 3D scene with Three.js for ${g.one}.`, '', `Subject: ${st.subject.trim() || 'a simple object on a plain background'}`, '',
-    ...(ok.length ? ['Use these techniques. Adapt the object in each example to my subject:', ...ok.map(t => `- ${name(t)}: ${t.q}`), ''] : []),
-    `What matters for ${g.one}:`, ...g.rules.map(r => '- ' + r), '', 'Technical rules:',
-    ...(st.safe ? ['- Put everything in one HTML file. Do not load outside images, models or HDR files.', '- Make textures in code with CanvasTexture, and reflections with RoomEnvironment and PMREMGenerator.'] : []),
-    '- Clamp renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2)).', '- Use outputColorSpace = THREE.SRGBColorSpace, PCFShadowMap and THREE.Timer.', '- Do not use outputEncoding, useLegacyLights, PCFSoftShadowMap or THREE.Clock.', '',
-    'When it works, tell me in simple words which values I can change to adjust the look.'].join('\n');
+const BL = window.BLENDER, PB = window.Builder;
+/* words found in the description, minus any the person removed or already picked */
+const found = () => PB.words(S.subject).filter(i => !S.skip.includes(i) && !S.picks.includes(i) && (S.tool == 'blender' ? BL[i].length > 1 : W[i].w < 2));
+const usable = i => S.tool == 'blender' ? BL[i].length > 1 : W[i].w < 2;
+function prompt() {
+  const seen = new Set(), list = [...S.picks, ...found()].filter(usable).map(i => [name(W[i]), S.tool == 'blender' ? BL[i] : W[i].q]).filter(w => !seen.has(w[1]) && seen.add(w[1]));
+  return PB[S.tool](S, { words: list, goal: GOAL[S.goal] });
 }
 
 /* ---------- views ---------- */
@@ -170,25 +168,56 @@ const V = {
       ${has ? `<div>${subs.length > 1 ? `<div class="seeon" role="group" aria-label="See it on"><span>See it on</span><div class="seg">${subs.map(x => `<button type="button" data-on="${x}">${{ p: 'A person', c: 'A car', o: 'An object' }[x]}</button>`).join('')}</div></div>` : ''}<div class="demo${both ? ' both' : ''}"><canvas></canvas><i></i><span>Without</span><span>With</span></div><input${both ? ' hidden' : ''} type="range" id="wipe" min="0" max="100" value="50" aria-label="Slide between without and with">${Demos.note(t.i) ? `<p class="note">${esc(Demos.note(t.i))}</p>` : ''}</div>` : ''}
       <div class="ba"><div><b>Without</b>${esc(cap(t.a))}</div><div><b>With</b>${esc(cap(t.b))}</div></div>
       <div class="deep"><h3>How it works, for later</h3><p>${code(t.h)}</p>${t.src.length ? `<p>Read more:</p><ul>${t.src.map(s => `<li><a href="${esc(s[1])}" target="_blank" rel="noopener noreferrer">${esc(s[0])}</a></li>`).join('')}</ul>` : ''}</div>
-      <aside><div class="ask"><h3>Say this to your AI tool</h3><blockquote>${esc(t.q)}</blockquote><div class="row"><button class="btn" data-copy="${esc(t.q)}">Copy</button><button class="btn line" data-pick="${t.i}" aria-pressed="${on}">${on ? 'Remove word' : 'Add to my words'}</button></div></div>
+      <aside><div class="ask"><h3>Say this to your AI tool</h3><blockquote>${esc(t.q)}</blockquote><div class="row"><button class="btn" data-copy="${esc(t.q)}">Copy</button><button class="btn line" data-pick="${t.i}" aria-pressed="${on}">${on ? 'Remove word' : 'Add to my words'}</button></div>${BL[t.i].length > 1 ? `<div class="inbl"><h3>In Blender, say this</h3><p>${esc(BL[t.i])}</p><button class="btn line" data-copy="${esc(BL[t.i])}">Copy for Blender</button></div>` : ''}</div>
       <div class="facts"><div><b>Good for</b><span>${[...t.u].map(u => USE[u]).join(', ')}</span></div><div><b>Level</b><span>${LV[t.l]}</span></div><div><b>Slows things?</b><span>${cost(t.k)}</span></div><div><b>Where</b><span>${WHERE[t.w][0]}. ${WHERE[t.w][1]}</span></div><div><b>Shelf</b><span><a href="#topic-${TOPIC[t.c]}">${CH[t.c][0]}</a></span></div></div>
       <div><h3 style="margin-bottom:12px">Look at next</h3>${chips(rel.map(x => x.i))}</div></aside></div>
       <div class="pn">${t.i ? `<a href="#word-${W[t.i - 1].s}">Previous: ${esc(name(W[t.i - 1]))}</a>` : '<span></span>'}${W[t.i + 1] ? `<a href="#word-${W[t.i + 1].s}">Next: ${esc(name(W[t.i + 1]))}</a>` : ''}</div></div></section>`;
   },
   prompts() {
-    after = () => { const up = () => { save(); const T = S.picks.map(i => W[i]), big = T.filter(t => t.w == 2), hv = T.filter(t => /^(High|Ext|Med–High)/.test(t.k) && t.w < 2);
-        $('#picks').innerHTML = T.length ? T.map(t => `<button type="button" class="chip" data-drop="${t.i}" aria-label="Remove ${esc(name(t))}">${esc(name(t))} <span aria-hidden="true">×</span></button>`).join('') : '<p>No words yet. Add some below, or open any word and press Add.</p>';
-        const sug = [...new Set(GOAL[S.goal].do.flatMap(d => d[2]))].filter(i => !S.picks.includes(i) && W[i].w < 2).slice(0, 8);
+    after = () => { let old = null, last = '';
+      const up = () => { save(); const T = S.picks.map(i => W[i]), F2 = found(), bl = S.tool == 'blender', off = T.filter(t => !usable(t.i)), hv = [...T, ...F2.map(i => W[i])].filter(t => /^(High|Ext|Med–High)/.test(t.k) && t.w < 2), R = PB.settle(S);
+        $('#picks').innerHTML = T.map(t => `<button type="button" class="chip" data-drop="${t.i}" aria-label="Remove ${esc(name(t))}">${esc(name(t))} <span aria-hidden="true">×</span></button>`).join('') + F2.map(i => `<button type="button" class="chip got" data-skip="${i}" aria-label="Remove ${esc(name(W[i]))}, found in your description">${esc(name(W[i]))} <span aria-hidden="true">×</span></button>`).join('') || '<p>No words yet. Describe your scene above, or add some below.</p>';
+        $('#gotnote').hidden = !F2.length;
+        const sug = [...new Set(GOAL[S.goal].do.flatMap(d => d[2]).concat([124, 68, 12, 213]))].filter(i => !S.picks.includes(i) && !F2.includes(i) && usable(i)).slice(0, 8);
         $('#sug').innerHTML = sug.map(i => `<button type="button" class="chip" data-add="${i}">+ ${esc(name(W[i]))}</button>`).join('');
-        $('#warn').innerHTML = (big.length ? `<p class="warn">${big.map(t => esc(name(t))).join(', ')} will not run in a normal browser scene, so ${big.length > 1 ? 'they are' : 'it is'} left out of the prompt. Use Blender or a game engine for ${big.length > 1 ? 'them' : 'it'}.</p>` : '') + (hv.length > 2 ? `<p class="warn">You have ${hv.length} heavy effects: ${hv.map(t => esc(name(t))).join(', ')}. Keep one or two, or it may run slowly.</p>` : '');
-        $$('[name=goal]').forEach(b => b.setAttribute('aria-pressed', b.value == S.goal)); $('#safe').checked = S.safe; $('#out').textContent = prompt(S); };
-      $('#subject').value = S.subject; $('#subject').oninput = e => { S.subject = e.target.value; up(); }; $('#safe').onchange = e => { S.safe = e.target.checked; up(); }; $$('[name=goal]').forEach(b => b.onclick = () => { S.goal = b.value; up(); });
-      $('.form').onclick = e => { const d = e.target.closest('[data-drop],[data-add]'); if (!d) return; if (d.dataset.drop) S.picks = S.picks.filter(i => i != d.dataset.drop); else S.picks.push(+d.dataset.add); up(); $('#subject').isConnected && $(d.dataset.drop ? '#picks button' : '#sug button')?.focus({ preventScroll: true }); };
-      $('#copyout').onclick = e => copy($('#out').textContent, e.target); $('#clear').onclick = () => { const old = S.picks; S.picks = []; up(); toast('Words cleared.'); $('#undo').hidden = !old.length; $('#undo').onclick = () => { S.picks = old; $('#undo').hidden = true; up(); }; }; up(); };
+        const names = off.map(t => esc(name(t))).join(', '), many = off.length > 1;
+        $('#warn').innerHTML = (off.length ? `<p class="warn">${names} ${bl ? (many ? 'are' : 'is') + ' not needed in Blender, so ' : 'will not run in a normal browser scene, so '}${many ? 'they are' : 'it is'} left out of the prompt.</p>` : '') + (!bl && hv.length > 2 ? `<p class="warn">You have ${hv.length} heavy effects: ${hv.map(t => esc(name(t))).join(', ')}. Keep one or two, or it may run slowly.</p>` : '');
+        $$('[data-set]').forEach(e => { const k = e.dataset.set; e.options[0].text = 'Auto: ' + PB.OPT[k][R.auto[k]][0]; e.value = PB.OPT[k][S.set[k]] ? S.set[k] : ''; });
+        $('#f-len').hidden = R.v.move == 'still'; $('#f-qual').hidden = !bl; $('#f-shape').hidden = !bl && S.goal != 'video'; $('#auto').hidden = !Object.values(S.set).some(Boolean);
+        $$('[data-v]').forEach(e => e.setAttribute('aria-pressed', S[e.dataset.k] == e.dataset.v)); $('#safe').checked = S.safe; $('#l-safe').hidden = bl; $('#g-via').hidden = !bl; $('#next').hidden = !bl || S.via == 'script'; $('#need').hidden = !bl || S.via == 'script';
+        /* show the prompt, and mark the lines that just changed */
+        last = prompt(); const lines = last.split('\n'); $('#out').innerHTML = lines.map(l => old && l && !old.has(l) ? `<mark>${esc(l)}</mark>` : esc(l)).join('\n'); old = new Set(lines); };
+      $('#subject').value = S.subject; $('#colors').value = S.colors;
+      $('#subject').oninput = e => { S.subject = e.target.value; up(); }; $('#colors').oninput = e => { S.colors = e.target.value; up(); }; $('#safe').onchange = e => { S.safe = e.target.checked; up(); };
+      $$('[data-set]').forEach(e => e.onchange = () => { S.set[e.dataset.set] = e.value; up(); });
+      $('#auto').onclick = () => { S.set = {}; up(); $('#f-kind select').focus({ preventScroll: true }); toast('All settings follow your description again.'); };
+      $('.form').onclick = e => { const d = e.target.closest('[data-drop],[data-add],[data-skip],[data-try],[data-v]'); if (!d) return; const q = d.dataset;
+        if (q.v) { S[q.k] = q.v; return up(); }
+        if (q.try) { S.subject = $('#subject').value = PB.TRY[q.try]; S.picks = []; S.skip = []; S.set = {}; S.colors = $('#colors').value = ''; return up(); }
+        if (q.drop) { S.picks = S.picks.filter(i => i != q.drop); if (!S.skip.includes(+q.drop)) S.skip.push(+q.drop); } else if (q.skip) S.skip.push(+q.skip); else { S.picks.push(+q.add); S.skip = S.skip.filter(i => i != q.add); }
+        up(); ($(q.add ? '#sug button' : '#picks button') || $('#clear')).focus({ preventScroll: true }); };
+      $('#same').onclick = () => { $('[data-try="0"]').click(); $('#subject').focus(); };
+      $$('.copyout').forEach(b => b.onclick = e => copy(last, e.target));
+      $('#clear').onclick = () => { const o = [S.picks, S.skip]; S.skip = [...new Set([...S.skip, ...found()])]; S.picks = []; up(); toast('Words cleared.'); $('#undo').hidden = false; $('#undo').onclick = () => { [S.picks, S.skip] = o; $('#undo').hidden = true; up(); }; }; up(); };
     const N = [['Show effects one by one', 'Best for explainer videos. Press a key and one more effect switches on, from plain clay to finished shot.'], ['Compare three things side by side', 'Three identical objects, each with a different setting. Change the words in the square brackets to your own three.'], ['Switch between art styles', 'The same object as realistic marble, cartoon, comic and old PlayStation.']];
-    return band('top', `<h1>Prompt builder</h1><p class="lead">Say what you are making, add some words, and copy the result into Claude or another AI tool.</p>`)
-      + band('', `<div class="build"><div class="form"><div><span class="lb">What is it for?</span><div class="row">${Object.keys(GOAL).map(k => `<button type="button" class="chip" name="goal" value="${k}">${cap(k)}</button>`).join('')}</div></div><div><label for="subject">What should it show?</label><textarea id="subject" maxlength="600"></textarea></div><div><span class="lb">My words</span><div class="pick" id="picks"></div><div class="row" style="margin-top:12px"><button type="button" class="btn line" id="clear">Clear all</button><button type="button" class="btn line" id="undo" hidden>Undo</button><a href="#library">Find more words</a></div></div><div id="warn" style="display:grid;gap:10px"></div><div><span class="lb">Good words to add</span><div class="pick" id="sug"></div></div><label class="row" style="font-weight:500;margin:0"><input type="checkbox" id="safe" style="width:22px;height:22px;accent-color:var(--blue);flex:none"><span style="flex:1">Make it work in an AI chat preview, where outside files are blocked</span></label></div><div class="out"><div class="row"><h3>Your prompt</h3><button type="button" class="btn" id="copyout">Copy prompt</button></div><pre id="out" tabindex="0"></pre></div></div>`)
-      + band('soft', head('Three longer prompts, ready to paste') + `<div class="forms">${X.formulas.map((f, i) => `<div class="out" ><div class="row"><div><h3>${N[i][0]}</h3><p>${N[i][1]}</p></div><button type="button" class="btn" data-form="${i}">Copy prompt</button></div><pre style="max-height:300px" tabindex="0">${esc(f)}</pre></div>`).join('')}</div>`)
+    const seg = (k, o) => `<div class="row">${o.map(([v, t]) => `<button type="button" class="chip" data-k="${k}" data-v="${v}">${t}</button>`).join('')}</div>`;
+    const pick = k => `<label class="f" id="f-${k}"><span>${PB.LABEL[k]}</span><select data-set="${k}"><option value=""></option>${Object.entries(PB.OPT[k]).map(([v, o]) => `<option value="${v}">${o[0]}</option>`).join('')}</select></label>`;
+    return band('top', `<h1>Prompt builder</h1><p class="lead">Describe any 3D scene in your own words. The prompt writes itself as you type, ready for Claude and Blender.</p>`)
+      + band('', `<div class="build"><div class="form">
+        <div><label for="subject">Describe your scene</label><textarea id="subject" maxlength="600" placeholder="For example: a glass perfume bottle on wet black rock at sunset"></textarea><p class="hint">Say what it is, where it is, and the time of day. English or Hinglish both work.</p><div class="row try"><span>Try one</span>${['Perfume bottle', 'Chai stall', 'Cartoon robot', 'Cosy bedroom', '3D logo'].map((t, i) => `<button type="button" class="chip" data-try="${i}">${t}</button>`).join('')}</div></div>
+        <div><span class="lb">Where will you build it?</span>${seg('tool', [['blender', 'Claude + Blender'], ['three', 'Website 3D (Three.js)']])}</div>
+        <div><span class="lb">What is it for?</span>${seg('goal', Object.keys(GOAL).map(k => [k, k == 'video' ? 'Video or picture' : cap(k)]))}</div>
+        <div><div class="row between"><span class="lb" style="margin:0">Settings</span><button type="button" class="link" id="auto" hidden>Set all to auto</button></div><p class="hint">Auto follows your description. Change only what you want to control.</p><div class="sets">${Object.keys(PB.OPT).map(pick).join('')}<label class="f"><span>Main colours</span><input id="colors" maxlength="120" placeholder="For example: black and gold"></label></div></div>
+        <div><span class="lb">Words in this prompt</span><div class="pick" id="picks"></div><p class="hint" id="gotnote">Words with a blue edge came from your description.</p><div class="row" style="margin-top:12px"><button type="button" class="btn line" id="clear">Clear all</button><button type="button" class="btn line" id="undo" hidden>Undo</button><a href="#library">Find more words</a></div></div>
+        <div id="warn"></div><div><span class="lb">Good words to add</span><div class="pick" id="sug"></div></div>
+        <div id="g-via"><span class="lb">How will you use it?</span>${seg('via', [['live', 'Claude is connected to Blender'], ['script', 'Give me a script to paste']])}</div>
+        <label class="row" id="l-safe" style="font-weight:500;margin:0"><input type="checkbox" id="safe" style="width:22px;height:22px;accent-color:var(--blue);flex:none"><span style="flex:1">Make it work in an AI chat preview, where outside files are blocked</span></label></div>
+        <div class="side"><div class="out"><div class="row"><h2>Your prompt</h2><button type="button" class="btn copyout">Copy prompt</button></div><pre id="out" tabindex="0"></pre></div>
+        <p class="hint" id="need">First time? Claude needs its Blender connector to work inside Blender. <a href="https://www.blender.org/lab/mcp-server/" target="_blank" rel="noopener noreferrer">See Blender's setup page</a>. Not connected yet? Choose "Give me a script to paste".</p></div>
+        <div class="stick"><button type="button" class="btn copyout">Copy prompt</button></div></div>`)
+      + band('dark', `<div class="made"><img src="example-blender.webp" width="1080" height="1350" loading="lazy" alt="A glass perfume bottle with a gold cap on wet black rock, lit by a low sunset"><div><h2>One sentence made this</h2><p class="lead">“A glass perfume bottle on wet black rock at sunset.”</p><p>Claude built this in Blender by following the prompt from this page. No downloaded models or photos.</p><button type="button" class="btn" id="same">Try this scene</button></div></div>`)
+      + `<div id="next">${band('soft', head('Then send one of these', 'The first result is a draft. Send one message at a time until it looks right.') + `<div class="fix">${PB.NEXT.map(n => `<article><h3>${n[0]}</h3><p>${n[1]}</p><div class="row"><button type="button" class="btn line" data-copy="${esc(n[1])}">Copy message</button></div></article>`).join('')}</div>`)}</div>`
+      + band('soft', head('Three longer prompts for websites', 'These build Three.js demos. Paste them into Claude as they are.') + `<div class="forms">${X.formulas.map((f, i) => `<div class="out" ><div class="row"><div><h3>${N[i][0]}</h3><p>${N[i][1]}</p></div><button type="button" class="btn" data-form="${i}">Copy prompt</button></div><pre style="max-height:300px" tabindex="0">${esc(f)}</pre></div>`).join('')}</div>`)
       + band('', head('Do not ask a browser for these', 'Some famous features only exist in game engines. Ask for the browser version instead.') + table(['Instead of', 'Write this', 'Or use'], X.swap))
       + band('soft', head('Which film contrast should I use?', 'Tone mapping decides how bright light fits on a screen. AgX is a safe choice for neon and strong lights. PBR Neutral is best when product colours must stay true.') + table(['Name', 'In Three.js', 'What it does', 'Best for'], X.tone.map(r => [r[0], r[1], r[2], r[4]])))
       + band('', head('If the code breaks, check for old names', 'AI tools sometimes write commands that Three.js has since renamed or removed. Paste the new name and ask for a fix.') + table(['Old', 'New', 'Changed in'], X.api));
@@ -235,8 +264,8 @@ function go() {
 }
 main.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; const d = b.dataset;
   if (d.copy) copy(d.copy, b); else if (d.form) copy(X.formulas[d.form], b);
-  else if (d.pick) { const i = +d.pick, on = S.picks.includes(i); S.picks = on ? S.picks.filter(x => x != i) : [...S.picks, i]; save(); b.textContent = on ? 'Add to my words' : 'Remove word'; b.setAttribute('aria-pressed', !on); toast(on ? 'Removed.' : 'Added. Your words are in the prompt builder.'); }
-  else if (d.look) { const L = LOOK[d.look]; S.picks = [...L[4]]; S.subject = L[3]; if (!L[1].includes(S.goal[0])) S.goal = Object.keys(GOAL).find(k => k[0] == L[1][0]); save(); location.hash = 'prompts'; }
+  else if (d.pick) { const i = +d.pick, on = S.picks.includes(i); S.picks = on ? S.picks.filter(x => x != i) : [...S.picks, i]; S.skip = S.skip.filter(x => x != i); save(); b.textContent = on ? 'Add to my words' : 'Remove word'; b.setAttribute('aria-pressed', !on); toast(on ? 'Removed.' : 'Added. Your words are in the prompt builder.'); }
+  else if (d.look) { const L = LOOK[d.look]; S.picks = [...L[4]]; S.subject = L[3]; S.set = {}; S.skip = []; S.colors = ''; if (!L[1].includes(S.goal[0])) S.goal = Object.keys(GOAL).find(k => k[0] == L[1][0]); save(); location.hash = 'prompts'; }
   else if (d.go) { S.goal = d.go; save(); location.hash = 'prompts'; } else if (d.lib) { F = blank({ use: [d.lib], lv: ['1'] }); location.hash = 'library'; }
   else if (d.at) jump($('#film'), +d.at); });
 addEventListener('hashchange', go); save(); go();
